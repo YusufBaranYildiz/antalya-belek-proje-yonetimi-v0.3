@@ -1,0 +1,10 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // TEST İÇİN - TÜM ERİŞİME İZİN VER
+    // PRODUCTION'DA MUTLAKA DEĞİŞTİRİN!
+    match /{document=**} {
+      allow read, write: if true;
+    }
+  }
+}
