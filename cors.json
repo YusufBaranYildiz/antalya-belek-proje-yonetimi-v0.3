@@ -1,0 +1,12 @@
+[
+    {
+      "origin": [
+        "https://bu-sys2.web.app", 
+        "http://localhost:5173",
+        "http://localhost:3000"
+      ],
+      "method": ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+      "responseHeader": ["Content-Type"],
+      "maxAgeSeconds": 3600
+    }
+  ]

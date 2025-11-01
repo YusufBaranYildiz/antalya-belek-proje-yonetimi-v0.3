@@ -62,6 +62,7 @@ export const suggestTasksForProject = async (title: string, description: string)
         tags: [],
         // FIX: Add missing 'assigneeIds' property to match the return type.
         assigneeIds: [],
+        attachments: [],
       }));
     }
     return [];
@@ -72,17 +73,17 @@ export const suggestTasksForProject = async (title: string, description: string)
     // FIX: Add missing 'description' and 'comments' properties to fallback tasks to match the return type.
     return [
         // FIX: Add missing 'assigneeIds' property to match the return type.
-        { name: 'Proje gereksinimlerini belirle', priority: TaskPriority.Medium, description: '', startDate: '', endDate: '', comments: [], tags: [], assigneeIds: [] },
+        { name: 'Proje gereksinimlerini belirle', priority: TaskPriority.Medium, description: '', startDate: '', endDate: '', comments: [], tags: [], assigneeIds: [], attachments: [] },
         // FIX: Add missing 'assigneeIds' property to match the return type.
-        { name: 'UI/UX taslakları oluştur', priority: TaskPriority.Medium, description: '', startDate: '', endDate: '', comments: [], tags: [], assigneeIds: [] },
+        { name: 'UI/UX taslakları oluştur', priority: TaskPriority.Medium, description: '', startDate: '', endDate: '', comments: [], tags: [], assigneeIds: [], attachments: [] },
         // FIX: Add missing 'assigneeIds' property to match the return type.
-        { name: 'Geliştirme ortamını kur', priority: TaskPriority.Medium, description: '', startDate: '', endDate: '', comments: [], tags: [], assigneeIds: [] },
+        { name: 'Geliştirme ortamını kur', priority: TaskPriority.Medium, description: '', startDate: '', endDate: '', comments: [], tags: [], assigneeIds: [], attachments: [] },
         // FIX: Add missing 'assigneeIds' property to match the return type.
-        { name: 'Ana özellikleri geliştir', priority: TaskPriority.Medium, description: '', startDate: '', endDate: '', comments: [], tags: [], assigneeIds: [] },
+        { name: 'Ana özellikleri geliştir', priority: TaskPriority.Medium, description: '', startDate: '', endDate: '', comments: [], tags: [], assigneeIds: [], attachments: [] },
         // FIX: Add missing 'assigneeIds' property to match the return type.
-        { name: 'Test paketini uygula', priority: TaskPriority.Medium, description: '', startDate: '', endDate: '', comments: [], tags: [], assigneeIds: [] },
+        { name: 'Test paketini uygula', priority: TaskPriority.Medium, description: '', startDate: '', endDate: '', comments: [], tags: [], assigneeIds: [], attachments: [] },
         // FIX: Add missing 'assigneeIds' property to match the return type.
-        { name: 'Ürünü yayına al', priority: TaskPriority.Medium, description: '', startDate: '', endDate: '', comments: [], tags: [], assigneeIds: [] },
+        { name: 'Ürünü yayına al', priority: TaskPriority.Medium, description: '', startDate: '', endDate: '', comments: [], tags: [], assigneeIds: [], attachments: [] },
     ];
   }
 };

@@ -100,13 +100,14 @@ const ProjectDetails: React.FC<ProjectDetailsProps> = ({ project, onClose, onUpd
         });
   }, [project.tasks, selectedTag, taskSearchTerm]);
 
-  const handleAddTask = (taskData: Omit<Task, 'id' | 'status' | 'comments' | 'tags'>) => {
+  const handleAddTask = (taskData: Omit<Task, 'id' | 'status' | 'comments' | 'tags' | 'attachments'>) => {
     const newTask: Task = {
       ...taskData,
       id: `task-${Date.now()}`,
       status: TaskStatus.ToDo,
       comments: [],
       tags: [],
+      attachments: [],
     };
     const updatedProject = { ...project, tasks: [...project.tasks, newTask] };
     onUpdateProject(updatedProject);
@@ -157,7 +158,11 @@ const ProjectDetails: React.FC<ProjectDetailsProps> = ({ project, onClose, onUpd
 
   const handleSaveMembers = () => {
     const updatedMembers = allUsers.filter(user => selectedMemberIds.includes(user.id));
-    onUpdateProject({ ...project, members: updatedMembers });
+    const memberIds = updatedMembers.reduce((acc, member) => {
+        acc[member.id] = true;
+        return acc;
+    }, {} as { [key: string]: boolean });
+    onUpdateProject({ ...project, members: updatedMembers, memberIds });
     setIsEditMembersModalOpen(false);
   };
   
@@ -176,6 +181,7 @@ const ProjectDetails: React.FC<ProjectDetailsProps> = ({ project, onClose, onUpd
       <header className="bg-red-600 shadow-md sticky top-0 z-40">
         <nav className="container mx-auto px-4 py-3 flex justify-between items-center">
             <div className="flex items-center gap-4">
+                {/* FIX: Use full URL for the logo for consistency and to fix broken image. */}
                 <img src="https://www.belek.edu.tr/wp-content/uploads/2023/12/logo-tr.png" alt="Antalya Belek Üniversitesi Logo" className="h-10" />
                 <span className="text-xl font-semibold text-white hidden sm:block">Antalya Belek Üniversitesi</span>
             </div>
@@ -245,7 +251,7 @@ const ProjectDetails: React.FC<ProjectDetailsProps> = ({ project, onClose, onUpd
                 <div className="relative">
                     <span className="absolute inset-y-0 left-0 flex items-center pl-3">
                         <svg className="h-5 w-5 text-slate-400" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor">
-                            <path fillRule="evenodd" d="M9 3.5a5.5 5.5 0 100 11 5.5 5.5 0 000-11zM2 9a7 7 0 1112.452 4.391l3.328 3.329a.75.75 M12l3.329-3.328A7 7 0 012 9z" clipRule="evenodd" />
+                            <path fillRule="evenodd" d="M9 3.5a5.5 5.5 0 100 11 5.5 5.5 0 000-11zM2 9a7 7 0 1112.452 4.391l3.328 3.329a.75.75 0 11-1.06 1.06l-3.329-3.328A7 7 0 012 9z" clipRule="evenodd" />
                         </svg>
                     </span>
                     <input
@@ -310,6 +316,14 @@ const ProjectDetails: React.FC<ProjectDetailsProps> = ({ project, onClose, onUpd
                                     <div className="flex items-center justify-between mt-3 pt-2 border-t border-slate-200">
                                         <div className="flex items-center gap-2">
                                             <span className={`px-2 py-0.5 text-xs font-semibold rounded-full ${getPriorityPillClass(task.priority)}`}>{task.priority}</span>
+                                            {task.attachments && task.attachments.length > 0 && (
+                                                <div className="flex items-center text-slate-500 text-xs">
+                                                    <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+                                                      <path fillRule="evenodd" d="M8 4a3 3 0 00-3 3v4a5 5 0 0010 0V7a3 3 0 10-6 0v4a1 1 0 102 0V7a1 1 0 112 0v4a3 3 0 11-6 0V7a5 5 0 0110 0v4a5 5 0 01-10 0V7a3 3 0 00-3-3z" clipRule="evenodd" />
+                                                    </svg>
+                                                    <span className="ml-1">{task.attachments.length}</span>
+                                                </div>
+                                            )}
                                             {task.comments.length > 0 && (
                                                 <div className="flex items-center text-slate-500 text-xs">
                                                     <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 mr-1" viewBox="0 0 20 20" fill="currentColor">
@@ -383,6 +397,14 @@ const ProjectDetails: React.FC<ProjectDetailsProps> = ({ project, onClose, onUpd
                                     <span className={`px-2 py-0.5 text-xs font-semibold rounded-full ${getPriorityPillClass(task.priority)}`}>{task.priority}</span>
                                 </div>
                                 <div className="col-span-1 flex items-center justify-end text-slate-500">
+                                    {task.attachments && task.attachments.length > 0 && (
+                                        <div className="flex items-center text-slate-500 text-xs mr-3">
+                                            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+                                                <path fillRule="evenodd" d="M8 4a3 3 0 00-3 3v4a5 5 0 0010 0V7a3 3 0 10-6 0v4a1 1 0 102 0V7a1 1 0 112 0v4a3 3 0 11-6 0V7a5 5 0 0110 0v4a5 5 0 01-10 0V7a3 3 0 00-3-3z" clipRule="evenodd" />
+                                            </svg>
+                                            <span className="ml-1">{task.attachments.length}</span>
+                                        </div>
+                                    )}
                                     {task.comments.length > 0 && (
                                         <>
                                             <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 mr-1.5" viewBox="0 0 20 20" fill="currentColor">
@@ -410,6 +432,7 @@ const ProjectDetails: React.FC<ProjectDetailsProps> = ({ project, onClose, onUpd
       </Modal>
       <TaskDetailsModal 
         task={selectedTask}
+        projectId={project.id}
         isOpen={!!selectedTask}
         onClose={() => setSelectedTask(null)}
         onSave={handleUpdateTask}

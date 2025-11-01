@@ -19,7 +19,7 @@ const RegisterPage: React.FC<RegisterPageProps> = ({ onRegisterSuccess, onSwitch
     if (isLoading) return; // Çoklu tıklamayı önle
     
     if (password.length < 6) {
-        setError("Şifre en az 6 karakter olmalıdır.");
+        setError("Şifre en az 6 karakterklklk olmalıdır.");
         return;
     }
     setError('');

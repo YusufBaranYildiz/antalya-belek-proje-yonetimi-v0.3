@@ -1,7 +1,9 @@
-import React, { useState, useEffect } from 'react';
-import { Task, TaskPriority, Comment, Tag, Member } from '../types';
+import React, { useState, useEffect, useRef } from 'react';
+import { Task, TaskPriority, Comment, Tag, Member, Attachment } from '../types';
 import Modal from './common/Modal';
 import ConfirmationModal from './common/ConfirmationModal';
+import { apiService } from '../services/apiService';
+import Spinner from './common/Spinner';
 
 interface TaskDetailsModalProps {
   task: Task | null;
@@ -10,6 +12,7 @@ interface TaskDetailsModalProps {
   onSave: (updatedTask: Task) => void;
   onDelete: (taskId: string) => void;
   projectMembers: Member[];
+  projectId: string;
 }
 
 const getPriorityTextColor = (p: TaskPriority): string => {
@@ -23,7 +26,21 @@ const getPriorityTextColor = (p: TaskPriority): string => {
 
 const COLORS = ['#4F46E5', '#DB2777', '#059669', '#9333EA', '#F59E0B', '#64748B'];
 
-const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({ task, isOpen, onClose, onSave, onDelete, projectMembers }) => {
+const FileTypeIcon = ({ mimeType }: { mimeType: string }) => {
+    let iconPath = "M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z";
+    if (mimeType.startsWith('image/')) {
+        iconPath = "m2.25 15.75 5.159-5.159a2.25 2.25 0 0 1 3.182 0l5.159 5.159m-1.5-1.5 1.409-1.409a2.25 2.25 0 0 1 3.182 0l2.909 2.909m-18 3.75h16.5a1.5 1.5 0 0 0 1.5-1.5V6a1.5 1.5 0 0 0-1.5-1.5H3.75A1.5 1.5 0 0 0 2.25 6v12a1.5 1.5 0 0 0 1.5 1.5Zm10.5-11.25h.008v.008h-.008V8.25Zm.375 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Z";
+    } else if (mimeType === 'application/pdf') {
+        iconPath = "M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m.75 12V9A1.5 1.5 0 0 0 7.5 7.5h-1.5a1.5 1.5 0 0 0-1.5 1.5v7.5m1.5-4.5h.75a.75.75 0 0 1 .75.75v3a.75.75 0 0 1-.75.75h-.75a.75.75 0 0 1-.75-.75v-3a.75.75 0 0 1 .75-.75Zm6-4.5h1.5a.75.75 0 0 1 .75.75v3a.75.75 0 0 1-.75.75h-1.5a.75.75 0 0 1-.75-.75v-3a.75.75 0 0 1 .75-.75Z";
+    }
+    return (
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6 text-slate-500 shrink-0">
+            <path strokeLinecap="round" strokeLinejoin="round" d={iconPath} />
+        </svg>
+    );
+};
+
+const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({ task, isOpen, onClose, onSave, onDelete, projectMembers, projectId }) => {
   const [name, setName] = useState('');
   const [priority, setPriority] = useState<TaskPriority>(TaskPriority.Medium);
   const [description, setDescription] = useState('');
@@ -32,9 +49,13 @@ const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({ task, isOpen, onClo
   const [comments, setComments] = useState<Comment[]>([]);
   const [tags, setTags] = useState<Tag[]>([]);
   const [assigneeIds, setAssigneeIds] = useState<string[]>([]);
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [isUploading, setIsUploading] = useState(false);
+  const [uploadError, setUploadError] = useState('');
   const [newComment, setNewComment] = useState('');
   const [newTag, setNewTag] = useState('');
   const [isConfirmDeleteOpen, setIsConfirmDeleteOpen] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (task) {
@@ -46,6 +67,7 @@ const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({ task, isOpen, onClo
       setComments(task.comments || []);
       setTags(task.tags || []);
       setAssigneeIds(task.assigneeIds || []);
+      setAttachments(task.attachments || []);
     }
   }, [task]);
 
@@ -55,7 +77,7 @@ const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({ task, isOpen, onClo
       return;
     }
     if (task) {
-      onSave({ ...task, name: name.trim(), priority, description, startDate, endDate, comments, tags, assigneeIds });
+      onSave({ ...task, name: name.trim(), priority, description, startDate, endDate, comments, tags, assigneeIds, attachments });
     }
   };
 
@@ -92,13 +114,44 @@ const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({ task, isOpen, onClo
     );
   };
 
-
   const handleDeleteConfirm = () => {
     if (task) {
         onDelete(task.id);
     }
     setIsConfirmDeleteOpen(false);
-  }
+  };
+  
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !task) return;
+
+    setIsUploading(true);
+    setUploadError('');
+    try {
+        const newAttachment = await apiService.uploadAttachment(projectId, task.id, file);
+        setAttachments(prev => [...prev, newAttachment]);
+    } catch (error) {
+        console.error("Dosya yüklenemedi:", error);
+        setUploadError("Dosya yüklenemedi. Lütfen tekrar deneyin.");
+    } finally {
+        setIsUploading(false);
+        if (e.target) {
+            e.target.value = '';
+        }
+    }
+  };
+  
+  const handleDeleteAttachment = async (attachmentId: string, attachmentUrl: string) => {
+    const originalAttachments = attachments;
+    setAttachments(prev => prev.filter(att => att.id !== attachmentId));
+    try {
+        await apiService.deleteAttachment(attachmentUrl);
+    } catch (error) {
+        console.error("Ek silinemedi:", error);
+        alert("Ek silinirken bir hata oluştu. Sayfayı yenileyip tekrar deneyin.");
+        setAttachments(originalAttachments);
+    }
+  };
 
   if (!task) return null;
 
@@ -213,6 +266,47 @@ const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({ task, isOpen, onClo
             </div>
           </div>
 
+          {/* Ekler Bölümü */}
+          <div className="space-y-4">
+            <h4 className="text-lg font-medium text-slate-800 border-b pb-2">Ekler</h4>
+             <div className="max-h-48 overflow-y-auto space-y-2 pr-2">
+                {attachments.map(att => (
+                    <div key={att.id} className="flex items-center justify-between bg-slate-100 rounded-md p-2">
+                        <div className="flex items-center gap-3">
+                            <FileTypeIcon mimeType={att.type} />
+                            <a href={att.url} target="_blank" rel="noopener noreferrer" className="text-sm font-medium text-red-600 hover:underline truncate" title={att.name}>
+                                {att.name}
+                            </a>
+                        </div>
+                        <button onClick={() => handleDeleteAttachment(att.id, att.url)} className="text-slate-400 hover:text-red-600 font-bold text-lg px-2 shrink-0">&times;</button>
+                    </div>
+                ))}
+                {attachments.length === 0 && <p className="text-slate-500 text-sm">Bu görev için henüz ek yok.</p>}
+            </div>
+            <div>
+              <input type="file" ref={fileInputRef} onChange={handleFileUpload} className="hidden" />
+              <button 
+                onClick={() => fileInputRef.current?.click()}
+                disabled={isUploading}
+                className="w-full flex items-center justify-center gap-2 text-sm font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-md px-4 py-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {isUploading ? (
+                    <>
+                      <Spinner size="sm" />
+                      <span>Yükleniyor...</span>
+                    </>
+                ) : (
+                   <>
+                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-5 h-5">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M12 16.5V9.75m0 0 3 3m-3-3-3 3M6.75 19.5a4.5 4.5 0 0 1-1.41-8.775 5.25 5.25 0 0 1 10.233-2.33 3 3 0 0 1 3.758 3.848A3.752 3.752 0 0 1 18 19.5H6.75Z" />
+                    </svg>
+                    <span>Dosya Yükle</span>
+                   </>
+                )}
+              </button>
+              {uploadError && <p className="text-sm text-red-600 mt-1">{uploadError}</p>}
+            </div>
+          </div>
 
           {/* Yorumlar Bölümü */}
           <div className="space-y-4">

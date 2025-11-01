@@ -85,11 +85,19 @@ const ProjectForm: React.FC<ProjectFormProps> = ({ onSave, onClose, projectToEdi
     setCurrentMembers(prev => prev.filter(member => member.id !== memberId));
   };
 
+  // FIX: The project data passed to `onSave` must include `ownerId` and `memberIds` to match the `Project` type definition.
+  // This calculates `memberIds` from the `currentMembers` state and adds `ownerId` from `projectToEdit` (if available)
+  // or a placeholder for new projects.
   const handleSave = () => {
     if (!title || !description || !dueDate) {
       alert('Lütfen tüm alanları doldurun');
       return;
     }
+
+    const memberIds = currentMembers.reduce((acc, member) => {
+        acc[member.id] = true;
+        return acc;
+    }, {} as { [key: string]: boolean });
     
     const projectData = {
       title,
@@ -97,12 +105,13 @@ const ProjectForm: React.FC<ProjectFormProps> = ({ onSave, onClose, projectToEdi
       dueDate,
       tasks,
       members: currentMembers,
+      memberIds,
     };
 
     if (projectToEdit) {
-      onSave({ ...projectData, id: projectToEdit.id });
+      onSave({ ...projectData, id: projectToEdit.id, ownerId: projectToEdit.ownerId });
     } else {
-      onSave(projectData);
+      onSave({ ...projectData, ownerId: '' });
     }
     
     onClose();

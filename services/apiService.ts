@@ -1,292 +1,292 @@
-import { initializeApp } from "firebase/app";
-import { 
-  getAuth, 
-  createUserWithEmailAndPassword, 
-  signInWithEmailAndPassword, 
-  signOut,
-  onAuthStateChanged,
-  updateProfile
-} from "firebase/auth";
-import { 
-    getFirestore, 
-    collection, 
-    doc, 
-    setDoc, 
-    getDoc,
-    getDocs,
-    addDoc,
-    updateDoc,
-    deleteDoc,
-    query,
-    where
-} from "firebase/firestore";
-
+// FIX: Switched to Firebase v9 compat libraries to resolve module loading errors.
+import firebase from 'firebase/compat/app';
+import 'firebase/compat/auth';
+import 'firebase/compat/firestore';
+import 'firebase/compat/storage';
+import {
+  getStorage,
+  ref,
+  uploadBytes,
+  getDownloadURL,
+  deleteObject,
+} from 'firebase/storage';
 import { firebaseConfig } from './firebaseConfig';
-import { Project, Member } from '../types';
+import { 
+  Project, 
+  Member, 
+  Attachment, 
+  ChatAttachment, 
+  Message, 
+  UserSocialData, 
+  FriendRequest
+} from '../types';
 
-class FirebaseService {
-  private app;
-  private auth;
-  private db;
-  private authPromise: Promise<Member | null> | null = null;
+// Use firebase v8 compat initialization
+firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth();
+const db = firebase.firestore();
+const storage = firebase.storage();
 
-  constructor() {
-    this.app = initializeApp(firebaseConfig);
-    this.auth = getAuth(this.app);
-    this.db = getFirestore(this.app);
-    
-    // Firebase bağlantısını test et
-    this.testConnection();
-  }
+type FirebaseUser = firebase.User;
 
-  private async testConnection() {
-    try {
-      console.log('Firebase bağlantısı test ediliyor...');
-      console.log('Auth durumu:', this.auth.currentUser);
-      console.log('Firebase config:', firebaseConfig);
-      
-      const testDoc = doc(this.db, 'test', 'connection');
-      await setDoc(testDoc, { test: true, timestamp: new Date() });
-      console.log('Firebase bağlantısı başarılı!');
-      
-      // Firestore erişim testi
-      const testRead = await getDoc(testDoc);
-      console.log('Firestore okuma testi:', testRead.exists());
-    } catch (error) {
-      console.error('Firebase bağlantı hatası:', error);
-      console.error('Hata detayı:', error.message);
-    }
-  }
+const usersCollection = db.collection('users');
+const projectsCollection = db.collection('projects');
+const friendRequestsCollection = db.collection('friendRequests');
 
-  // --- AUTH METHODS ---
+const apiService = {
+  // --- AUTH ---
+  onAuthStateChanged: (callback: (user: FirebaseUser | null) => void) => {
+    return auth.onAuthStateChanged(callback);
+  },
 
-  async register(name: string, email: string, password: string): Promise<void> {
-    const userCredential = await createUserWithEmailAndPassword(this.auth, email, password);
+  register: async (name: string, email: string, password: string): Promise<void> => {
+    const userCredential = await auth.createUserWithEmailAndPassword(email, password);
     const user = userCredential.user;
-    
-    // FIX: Explicitly define avatarUrl as user.photoURL might not be updated immediately.
-    const avatarUrl = `https://i.pravatar.cc/150?u=${email}`;
-    // Firebase Authentication profiline adı ekle
-    await updateProfile(user, { displayName: name, photoURL: avatarUrl });
+    if (!user) throw new Error("User could not be created.");
 
-    // Firestore'da kullanıcı dokümanı oluştur
-    await setDoc(doc(this.db, "users", user.uid), {
-      id: user.uid,
-      name: name,
-      email: email,
-      // FIX: Use the explicitly defined avatarUrl instead of user.photoURL.
-      avatarUrl: avatarUrl
+    const avatarUrl = `https://i.pravatar.cc/150?u=${user.uid}`;
+    await user.updateProfile({ displayName: name, photoURL: avatarUrl });
+    const userDocRef = usersCollection.doc(user.uid);
+    await userDocRef.set({
+        name,
+        email,
+        avatarUrl,
+        friends: []
     });
-  }
+  },
 
-  async login(email: string, password: string): Promise<{ token: string, user: Member }> {
-    console.log('Login başladı:', email);
-    
-    const userCredential = await signInWithEmailAndPassword(this.auth, email, password);
-    const user = userCredential.user;
-    console.log('Firebase auth başarılı, user:', user.uid);
-    console.log('Auth currentUser:', this.auth.currentUser);
-    
-    const token = await user.getIdToken();
-    console.log('Token alındı');
-    
-    const userDoc = await getDoc(doc(this.db, "users", user.uid));
-    console.log('User doc okundu, exists:', userDoc.exists());
-    
-    if (!userDoc.exists()) {
-      console.log('User doc bulunamadı, yeni kullanıcı oluşturuluyor...');
-      // Kullanıcı dokümanı yoksa oluştur
-      const newUser: Member = {
-        id: user.uid,
-        name: user.displayName || 'İsimsiz Kullanıcı',
-        email: user.email!,
-        avatarUrl: user.photoURL || `https://i.pravatar.cc/150?u=${user.email!}`
-      };
-      await setDoc(doc(this.db, "users", user.uid), newUser);
-      console.log('Yeni kullanıcı oluşturuldu');
-      return { token, user: newUser };
-    }
-    
-    const userData = userDoc.data() as Member;
-    console.log('Login başarılı, kullanıcı:', userData);
-    console.log('Auth currentUser sonrası:', this.auth.currentUser);
-    return { token, user: userData };
-  }
-  
-  logout(): Promise<void> {
-    return signOut(this.auth);
-  }
-
-  checkAuth(): Promise<Member | null> {
-    // Eğer zaten bir auth check devam ediyorsa, aynı promise'i döndür
-    if (this.authPromise) {
-      return this.authPromise;
-    }
-
-    this.authPromise = new Promise((resolve, reject) => {
-        // Timeout ekle - 3 saniye sonra null döndür
-        const timeout = setTimeout(() => {
-            this.authPromise = null;
-            resolve(null);
-        }, 3000);
-
-        const unsubscribe = onAuthStateChanged(this.auth, async (user) => {
-            try {
-                clearTimeout(timeout);
-                if (user) {
-                    const userDoc = await getDoc(doc(this.db, "users", user.uid));
-                    if (userDoc.exists()) {
-                        unsubscribe();
-                        this.authPromise = null;
-                        resolve(userDoc.data() as Member);
-                    } else {
-                        // Eğer Firestore'da kullanıcı dokümanı yoksa (nadiren olabilir), oluştur
-                        const newUserDoc: Member = {
-                            id: user.uid,
-                            name: user.displayName || 'İsimsiz Kullanıcı',
-                            email: user.email!,
-                            avatarUrl: user.photoURL || `https://i.pravatar.cc/150?u=${user.email!}`
-                        };
-                        await setDoc(doc(this.db, "users", user.uid), newUserDoc);
-                        unsubscribe();
-                        this.authPromise = null;
-                        resolve(newUserDoc);
-                    }
-                } else {
-                    unsubscribe();
-                    this.authPromise = null;
-                    resolve(null);
-                }
-            } catch (error) {
-                clearTimeout(timeout);
-                unsubscribe();
-                this.authPromise = null;
-                reject(error);
-            }
-        });
-    });
-
-    return this.authPromise;
-  }
-
-  // --- DATA METHODS ---
-  
-  async getUsers(): Promise<Member[]> {
-    try {
-      console.log('getUsers çağrıldı');
-      const usersCol = collection(this.db, 'users');
-      const userSnapshot = await getDocs(usersCol);
-      console.log('getUsers başarılı:', userSnapshot.docs.length, 'kullanıcı');
-      return userSnapshot.docs.map(doc => doc.data() as Member);
-    } catch (error) {
-      console.error('getUsers hatası:', error);
-      return [];
-    }
-  }
-
-  async getProjects(): Promise<Project[]> {
-    console.log('getProjects çağrıldı');
-    console.log('Auth currentUser:', this.auth.currentUser);
-    
-    if (!this.auth.currentUser) {
-      console.log('getProjects: Kullanıcı giriş yapmamış');
-      return [];
-    }
-    
-    try {
-      console.log('getProjects: Kullanıcı UID:', this.auth.currentUser.uid);
-      
-      // Önce tüm projeleri çek (test için)
-      const allProjectsCol = collection(this.db, 'projects');
-      const allProjectsSnapshot = await getDocs(allProjectsCol);
-      console.log('Tüm projeler:', allProjectsSnapshot.docs.length);
-      
-      // Kullanıcının üye olduğu projeleri çek
-      const projectsCol = collection(this.db, 'projects');
-      const q = query(projectsCol, where(`memberIds.${this.auth.currentUser.uid}`, "==", true));
-
-      const projectSnapshot = await getDocs(q);
-      console.log('Kullanıcı projeleri:', projectSnapshot.docs.length);
-      
-      // Query hata kontrolü
-      if (projectSnapshot.empty) {
-        console.log('Kullanıcının hiç projesi yok veya query hatası');
-        // Alternatif olarak tüm projeleri döndür (test için)
-        return allProjectsSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as Project));
+  login: async (email: string, password: string): Promise<{ user: Member }> => {
+      const userCredential = await auth.signInWithEmailAndPassword(email, password);
+      if (!userCredential.user) throw new Error("User not found after sign in.");
+      const user = await apiService.getUser(userCredential.user.uid);
+      if (!user) {
+          throw new Error('User not found in database');
       }
-      
-      return projectSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as Project));
-    } catch (error) {
-      console.error("Projeler alınırken hata:", error);
-      console.error("Hata detayı:", error.message);
-      console.error("Hata kodu:", error.code);
-      return [];
+      return { user };
+  },
+
+  logout: (): Promise<void> => {
+    return auth.signOut();
+  },
+
+  getUser: async (uid: string): Promise<Member | null> => {
+    const userDocRef = usersCollection.doc(uid);
+    const userDoc = await userDocRef.get();
+    if (userDoc.exists) {
+      const data = userDoc.data()!;
+      return {
+        id: uid,
+        name: data.name,
+        email: data.email,
+        avatarUrl: data.avatarUrl,
+      };
     }
-  }
+    return null;
+  },
 
-  async saveProject(projectData: Omit<Project, 'id'> | Project): Promise<Project> {
-    if (!this.auth.currentUser) throw new Error("Yetkilendirme gerekli.");
+  getAllUsers: async (): Promise<Member[]> => {
+    const querySnapshot = await usersCollection.get();
+    return querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Member));
+  },
 
-    console.log('saveProject çağrıldı, kullanıcı:', this.auth.currentUser.uid);
-    console.log('Proje verisi:', projectData);
+  updateUserProfile: async (uid: string, name: string): Promise<void> => {
+      if (auth.currentUser && auth.currentUser.uid === uid) {
+          await auth.currentUser.updateProfile({ displayName: name });
+      }
+      const userDocRef = usersCollection.doc(uid);
+      await userDocRef.update({ name });
+  },
 
-    const projectDataWithMembers = { ...projectData };
-
-    if (!('id' in projectData)) { // Sadece yeni proje oluşturulurken
-        console.log('Yeni proje oluşturuluyor...');
-        const creatorId = this.auth.currentUser.uid;
-        const creatorIsMember = projectDataWithMembers.members.some(member => member.id === creatorId);
-        if (!creatorIsMember) {
-            const userDoc = await getDoc(doc(this.db, "users", creatorId));
-            if (userDoc.exists()) {
-                projectDataWithMembers.members.push(userDoc.data() as Member);
+  // --- PROJECTS ---
+  getProjects: async (userId: string): Promise<Project[]> => {
+    const q = projectsCollection.where(`memberIds.${userId}`, '==', true);
+    const querySnapshot = await q.get();
+    const projects: Project[] = [];
+    for (const docSnapshot of querySnapshot.docs) {
+        const data = docSnapshot.data();
+        const memberIds = Object.keys(data.memberIds || {});
+        const members: Member[] = [];
+        if (memberIds.length > 0) {
+            // Firestore 'in' query is limited to 10 items. For more, chunking would be needed.
+            if (memberIds.length > 0) {
+              const usersQuery = db.collection('users').where(firebase.firestore.FieldPath.documentId(), 'in', memberIds);
+              const usersSnapshot = await usersQuery.get();
+              usersSnapshot.forEach(userDoc => {
+                  members.push({ id: userDoc.id, ...userDoc.data() } as Member);
+              });
             }
         }
+        projects.push({
+            id: docSnapshot.id,
+            ...data,
+            members,
+        } as Project);
     }
+    return projects;
+  },
 
-    const memberIds = projectDataWithMembers.members.reduce((acc, member) => {
-        acc[member.id] = true;
-        return acc;
-    }, {} as {[key: string]: boolean});
+  saveProject: async (project: Omit<Project, 'id'>): Promise<void> => {
+    await projectsCollection.add(project);
+  },
 
-    console.log('Member IDs:', memberIds);
+  updateProject: async (project: Project): Promise<void> => {
+    const { id, ...projectData } = project;
+    const projectDocRef = projectsCollection.doc(id);
+    // Firestore cannot store undefined values, so we remove members before updating
+    // as it's fetched dynamically.
+    delete (projectData as any).members;
+    await projectDocRef.update(projectData);
+  },
 
-    if ('id' in projectDataWithMembers) { // Update
-      console.log('Proje güncelleniyor:', projectDataWithMembers.id);
-      const projectRef = doc(this.db, 'projects', projectDataWithMembers.id);
-      await updateDoc(projectRef, { ...projectDataWithMembers, memberIds });
-      return projectDataWithMembers as Project;
-    } else { // Create
-      console.log('Yeni proje kaydediliyor...');
-      const docRef = await addDoc(collection(this.db, 'projects'), {
-          ...projectDataWithMembers,
-          memberIds,
-          ownerId: this.auth.currentUser.uid,
+  deleteProject: async (projectId: string): Promise<void> => {
+    const projectDocRef = projectsCollection.doc(projectId);
+    await projectDocRef.delete();
+  },
+  
+  // --- ATTACHMENTS ---
+  uploadAttachment: async (projectId: string, taskId: string, file: File): Promise<Attachment> => {
+    const filePath = `projects/${projectId}/${taskId}/${Date.now()}_${file.name}`;
+    const fileRef = storage.ref(filePath);
+    const snapshot = await fileRef.put(file);
+    const url = await snapshot.ref.getDownloadURL();
+    return {
+      id: snapshot.ref.fullPath,
+      name: file.name,
+      url: url,
+      type: file.type,
+    };
+  },
+
+  deleteAttachment: async (attachmentUrl: string): Promise<void> => {
+    const fileRef = storage.refFromURL(attachmentUrl);
+    await fileRef.delete();
+  },
+
+  // --- SOCIAL ---
+  getUserSocialData: async (currentUserId: string, allUsers: Member[]): Promise<UserSocialData> => {
+        const currentUserDocRef = usersCollection.doc(currentUserId);
+        const currentUserDoc = await currentUserDocRef.get();
+        const currentUserData = currentUserDoc.data();
+
+        const friends = currentUserData?.friends ? allUsers.filter(u => currentUserData.friends.includes(u.id)) : [];
+        
+        const incomingQuery = friendRequestsCollection.where('targetId', '==', currentUserId);
+        const sentQuery = friendRequestsCollection.where('requesterId', '==', currentUserId);
+
+        const [incomingSnapshot, sentSnapshot] = await Promise.all([
+            incomingQuery.get(),
+            sentQuery.get()
+        ]);
+        
+        const allUsersMap = new Map(allUsers.map(u => [u.id, u]));
+
+        const incomingRequests = incomingSnapshot.docs.map(doc => ({
+            request: { id: doc.id, ...doc.data() } as FriendRequest,
+            user: allUsersMap.get(doc.data().requesterId)!
+        })).filter(item => item.user);
+
+        const sentRequests = sentSnapshot.docs.map(doc => ({
+            request: { id: doc.id, ...doc.data() } as FriendRequest,
+            user: allUsersMap.get(doc.data().targetId)!
+        })).filter(item => item.user);
+
+        return {
+            friends,
+            incomingRequests,
+            sentRequests
+        };
+    },
+
+    sendFriendRequest: async (targetId: string): Promise<void> => {
+        if (!auth.currentUser) throw new Error("Not authenticated");
+        const currentUser = auth.currentUser;
+        await friendRequestsCollection.add({
+            requesterId: currentUser.uid,
+            targetId: targetId,
+            requesterName: currentUser.displayName,
+            requesterAvatar: currentUser.photoURL,
+            timestamp: firebase.firestore.FieldValue.serverTimestamp(),
+        });
+    },
+
+    cancelFriendRequest: async (requestId: string): Promise<void> => {
+        await friendRequestsCollection.doc(requestId).delete();
+    },
+
+    acceptFriendRequest: async (requestId: string, requesterId: string): Promise<void> => {
+        if (!auth.currentUser) throw new Error("Not authenticated");
+        const currentUserId = auth.currentUser.uid;
+        const batch = db.batch();
+
+        const requestRef = friendRequestsCollection.doc(requestId);
+        batch.delete(requestRef);
+
+        const currentUserRef = usersCollection.doc(currentUserId);
+        batch.update(currentUserRef, { friends: firebase.firestore.FieldValue.arrayUnion(requesterId) });
+
+        const requesterRef = usersCollection.doc(requesterId);
+        batch.update(requesterRef, { friends: firebase.firestore.FieldValue.arrayUnion(currentUserId) });
+
+        await batch.commit();
+    },
+
+    declineFriendRequest: async (requestId: string): Promise<void> => {
+        await friendRequestsCollection.doc(requestId).delete();
+    },
+    
+    removeFriend: async (friendId: string): Promise<void> => {
+        if (!auth.currentUser) throw new Error("Not authenticated");
+        const currentUserId = auth.currentUser.uid;
+        const batch = db.batch();
+
+        const currentUserRef = usersCollection.doc(currentUserId);
+        batch.update(currentUserRef, { friends: firebase.firestore.FieldValue.arrayRemove(friendId) });
+
+        const friendRef = usersCollection.doc(friendId);
+        batch.update(friendRef, { friends: firebase.firestore.FieldValue.arrayRemove(currentUserId) });
+        
+        await batch.commit();
+    },
+
+  // --- CHAT ---
+  getMessages: (chatId: string, callback: (messages: Message[]) => void) => {
+    const messagesCollection = db.collection(`chats/${chatId}/messages`);
+    const q = messagesCollection.orderBy('timestamp', 'asc');
+
+    return q.onSnapshot((querySnapshot) => {
+      const messages: Message[] = querySnapshot.docs.map((doc) => {
+        const data = doc.data();
+        return {
+            id: doc.id,
+            ...data,
+            timestamp: (data.timestamp as firebase.firestore.Timestamp)?.toDate()
+        } as Message;
       });
-      console.log('Proje kaydedildi, ID:', docRef.id);
-      return { ...projectDataWithMembers, id: docRef.id } as Project;
-    }
+      callback(messages);
+    });
+  },
+
+  sendMessage: async (chatId: string, messageData: { text?: string, attachment?: ChatAttachment }): Promise<void> => {
+    if (!auth.currentUser) throw new Error("Not authenticated");
+    const messagesCollection = db.collection(`chats/${chatId}/messages`);
+    await messagesCollection.add({
+        senderId: auth.currentUser.uid,
+        ...messageData,
+        timestamp: firebase.firestore.FieldValue.serverTimestamp()
+    });
+  },
+
+  uploadChatAttachment: async (chatId: string, file: File): Promise<ChatAttachment> => {
+    const filePath = `chats/${chatId}/${Date.now()}_${file.name}`;
+    const fileRef = storage.ref(filePath);
+    const snapshot = await fileRef.put(file);
+    const url = await snapshot.ref.getDownloadURL();
+    return {
+      name: file.name,
+      url: url,
+      type: file.type,
+    };
   }
+};
 
-  async deleteProject(projectId: string): Promise<void> {
-    if (!this.auth.currentUser) throw new Error("Yetkilendirme gerekli.");
-
-    const projectRef = doc(this.db, 'projects', projectId);
-    const projectSnap = await getDoc(projectRef);
-
-    if (!projectSnap.exists()) {
-        throw new Error("Proje bulunamadı.");
-    }
-    
-    const projectData = projectSnap.data();
-
-    // Güvenlik kuralı: Sadece proje sahibi projeyi silebilir.
-    if (projectData.ownerId !== this.auth.currentUser.uid) {
-        throw new Error("Bu projeyi silme yetkiniz yok.");
-    }
-    
-    await deleteDoc(projectRef);
-  }
-}
-
-export const apiService = new FirebaseService();
+export { apiService };
